@@ -697,7 +697,10 @@ struct VBxClustering {
             return output
         }
 
-        let detectedCount = output.numClusters
+        let detectedCount = constraints.detectedCount(
+            warmStartClusters: output.numClusters,
+            mixtureWeights: output.pi
+        )
         guard constraints.needsAdjustment(detectedCount: detectedCount) else {
             return output
         }

@@ -83,6 +83,29 @@ final class OfflineCancellationTests: XCTestCase {
         XCTAssertEqual(clusters, [0, 0, 1, 1])
     }
 
+    func testCentroidsAndAssignmentStopWhenCancelled() async {
+        let embeddings: [[Double]] = [[1, 0], [0, 1]]
+        let withWeights = VBxOutput(
+            gamma: [[1, 0], [0, 1]], pi: [0.5, 0.5], hardClusters: [[0, 1]], centroids: [], numClusters: 2, elbos: [])
+        let withoutWeights = VBxOutput(
+            gamma: [], pi: [], hardClusters: [[0, 1]], centroids: [], numClusters: 2, elbos: [])
+
+        for output in [withWeights, withoutWeights] {
+            await assertCancelled {
+                try await self.cancelled {
+                    _ = try OfflineDiarizerManager().computeCentroids(
+                        trainingEmbeddings: embeddings, vbxOutput: output, initialClusters: [0, 1])
+                }
+            }
+        }
+        await assertCancelled {
+            try await self.cancelled {
+                _ = try OfflineDiarizerManager().assignEmbeddings(
+                    embeddingFeatures: embeddings, centroids: embeddings)
+            }
+        }
+    }
+
     func testKMeansStopsWhenCancelled() async {
         await assertCancelled {
             try await self.cancelled {

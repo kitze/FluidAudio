@@ -59,6 +59,20 @@ struct SpeakerCountConstraints: Sendable {
         )
     }
 
+    /// The speaker count to hold against these constraints.
+    ///
+    /// The warm start deliberately over-splits and VBx then empties the surplus clusters, so a range
+    /// applies to the speakers left afterwards. An exact count must match both.
+    func detectedCount(warmStartClusters: Int, mixtureWeights: [Double]) -> Int {
+        if let numSpeakers, warmStartClusters != numSpeakers {
+            return warmStartClusters
+        }
+        return mixtureWeights.filter { $0 > Self.activeSpeakerWeight }.count
+    }
+
+    /// Mixture weight above which VBx still considers a cluster to be a speaker.
+    static let activeSpeakerWeight = 1e-7
+
     /// Checks if the detected speaker count needs adjustment.
     func needsAdjustment(detectedCount: Int) -> Bool {
         detectedCount < minSpeakers || detectedCount > maxSpeakers

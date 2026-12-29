@@ -133,4 +133,63 @@ final class SpeakerCountConstraintsTests: XCTestCase {
         XCTAssertFalse(result.needsAdjustment(detectedCount: 3))
         XCTAssertEqual(result.targetCount(detectedCount: 3), 3)
     }
+
+    // MARK: - Detected Count
+
+    func testMaximumIgnoresWarmStartClustersThatVBxEmptied() {
+        let constraints = SpeakerCountConstraints.resolve(
+            numEmbeddings: 500, numSpeakers: nil, minSpeakers: nil, maxSpeakers: 20)
+        let weights = [0.6, 0.4] + [Double](repeating: 1e-12, count: 48)
+
+        let detected = constraints.detectedCount(warmStartClusters: 50, mixtureWeights: weights)
+
+        XCTAssertEqual(detected, 2)
+        XCTAssertFalse(constraints.needsAdjustment(detectedCount: detected))
+    }
+
+    func testMaximumAppliesToRemainingSpeakers() {
+        let constraints = SpeakerCountConstraints.resolve(
+            numEmbeddings: 500, numSpeakers: nil, minSpeakers: nil, maxSpeakers: 20)
+        let weights = [Double](repeating: 0.02, count: 50)
+
+        let detected = constraints.detectedCount(warmStartClusters: 50, mixtureWeights: weights)
+
+        XCTAssertTrue(constraints.needsAdjustment(detectedCount: detected))
+        XCTAssertEqual(constraints.targetCount(detectedCount: detected), 20)
+    }
+
+    func testExactCountMustMatchWarmStartAndRemainingSpeakers() {
+        let constraints = SpeakerCountConstraints.resolve(
+            numEmbeddings: 500, numSpeakers: 3, minSpeakers: nil, maxSpeakers: nil)
+        func needsAdjustment(_ warmStart: Int, _ weights: [Double]) -> Bool {
+            constraints.needsAdjustment(
+                detectedCount: constraints.detectedCount(warmStartClusters: warmStart, mixtureWeights: weights))
+        }
+
+        XCTAssertFalse(needsAdjustment(3, [0.3, 0.3, 0.4]))
+        XCTAssertTrue(needsAdjustment(3, [0.5, 0.5, 1e-12]))
+        XCTAssertTrue(needsAdjustment(5, [0.3, 0.3, 0.4, 1e-12, 1e-12]))
+    }
+
+    // MARK: - Warm Start Limit
+
+    func testHierarchicalClusteringMergesClosestClustersDownToLimit() throws {
+        // Four directions, two of them close to each other, none within the threshold.
+        let embeddings: [[Double]] = [[1, 0], [0.8, 0.6], [-1, 0], [0, -1]]
+
+        let unlimited = try AHCClustering().cluster(embeddingFeatures: embeddings, threshold: 0.99)
+        let limited = try AHCClustering().cluster(embeddingFeatures: embeddings, threshold: 0.99, maxClusters: 3)
+
+        XCTAssertEqual(unlimited, [0, 1, 2, 3])
+        XCTAssertEqual(limited, [0, 0, 1, 2])
+    }
+
+    func testHierarchicalClusteringBoundsUnrelatedEmbeddings() throws {
+        var rng = KMeansClustering.SeededRNG(seed: 11)
+        let embeddings = (0..<400).map { _ in (0..<64).map { _ in Double.random(in: -1...1, using: &rng) } }
+
+        let clusters = try AHCClustering().cluster(embeddingFeatures: embeddings, threshold: 0.99)
+
+        XCTAssertEqual(Set(clusters), Set(0..<AHCClustering.maxClusters))
+    }
 }

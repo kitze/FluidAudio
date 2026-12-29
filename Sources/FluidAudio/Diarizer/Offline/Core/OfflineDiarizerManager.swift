@@ -294,7 +294,7 @@ public final class OfflineDiarizerManager {
         }
 
         try Task.checkCancellation()
-        let centroidComputation = computeCentroids(
+        let centroidComputation = try computeCentroids(
             trainingEmbeddings: trainingEmbeddings,
             vbxOutput: vbxOutput,
             initialClusters: initialClusters
@@ -304,7 +304,7 @@ public final class OfflineDiarizerManager {
             centroids = computeFallbackCentroids(from: embeddingFeatures)
         }
         try Task.checkCancellation()
-        let assignments = assignEmbeddings(
+        let assignments = try assignEmbeddings(
             embeddingFeatures: embeddingFeatures,
             centroids: centroids
         )
@@ -460,11 +460,11 @@ public final class OfflineDiarizerManager {
         return selected
     }
 
-    private func computeCentroids(
+    func computeCentroids(
         trainingEmbeddings: [[Double]],
         vbxOutput: VBxOutput,
         initialClusters: [Int]
-    ) -> (centroids: [[Double]], mapping: [Int: Int]) {
+    ) throws -> (centroids: [[Double]], mapping: [Int: Int]) {
         guard let dimension = trainingEmbeddings.first?.count else {
             return ([], [:])
         }
@@ -478,7 +478,7 @@ public final class OfflineDiarizerManager {
             return (vbxOutput.centroids, mapping)
         }
 
-        let epsilon = 1e-7
+        let epsilon = SpeakerCountConstraints.activeSpeakerWeight
         let gamma = vbxOutput.gamma
         let pi = vbxOutput.pi
 
@@ -497,6 +497,7 @@ public final class OfflineDiarizerManager {
                     let frameLimit = min(gamma.count, trainingEmbeddings.count)
 
                     for frameIdx in 0..<frameLimit {
+                        try Task.checkCancellation()
                         let weight = gamma[frameIdx][speakerIdx]
                         guard weight > 0 else { continue }
                         denominator += weight
@@ -534,7 +535,7 @@ public final class OfflineDiarizerManager {
             }
         }
 
-        return computeCentroidsFromClusters(
+        return try computeCentroidsFromClusters(
             embeddings: trainingEmbeddings,
             clusters: initialClusters
         )
@@ -543,13 +544,14 @@ public final class OfflineDiarizerManager {
     private func computeCentroidsFromClusters(
         embeddings: [[Double]],
         clusters: [Int]
-    ) -> (centroids: [[Double]], mapping: [Int: Int]) {
+    ) throws -> (centroids: [[Double]], mapping: [Int: Int]) {
         guard !embeddings.isEmpty, embeddings.count == clusters.count else {
             return ([], [:])
         }
 
         var grouped: [Int: (sum: [Double], count: Int)] = [:]
         for (embedding, cluster) in zip(embeddings, clusters) {
+            try Task.checkCancellation()
             if grouped[cluster] == nil {
                 grouped[cluster] = (sum: [Double](repeating: 0, count: embedding.count), count: 0)
             }
@@ -635,17 +637,18 @@ public final class OfflineDiarizerManager {
         return [accumulator]
     }
 
-    private func assignEmbeddings(
+    func assignEmbeddings(
         embeddingFeatures: [[Double]],
         centroids: [[Double]]
-    ) -> [Int] {
+    ) throws -> [Int] {
         guard !embeddingFeatures.isEmpty else { return [] }
         guard !centroids.isEmpty else {
             return Array(repeating: 0, count: embeddingFeatures.count)
         }
 
         let normalizedCentroids = centroids.map(normalize)
-        return embeddingFeatures.map { embedding in
+        return try embeddingFeatures.map { embedding in
+            try Task.checkCancellation()
             let normalizedEmbedding = normalize(embedding)
             var bestIndex = 0
             var bestScore = -Double.infinity

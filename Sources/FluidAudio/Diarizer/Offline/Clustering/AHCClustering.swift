@@ -16,10 +16,15 @@ struct AHCClustering {
         category: .pointsOfInterest
     )
 
+    /// Later stages allocate memory per cluster for every embedding, so a recording that splits into
+    /// more clusters than this is merged further. Far above any real speaker count.
+    static let maxClusters = 256
+
     // MARK: - Agglomerative Hierarchical Clustering
     func cluster(
         embeddingFeatures: [[Double]],
-        threshold: Double
+        threshold: Double,
+        maxClusters: Int = Self.maxClusters
     ) throws -> [Int] {
         let count = embeddingFeatures.count
         guard count > 0 else { return [] }
@@ -60,11 +65,16 @@ struct AHCClustering {
         }
 
         let distanceThreshold = convertThresholdToDistance(threshold)
-        let assignments = assignmentsFromDendrogram(
+        var assignments = assignmentsFromDendrogram(
             dendrogram,
             count: count,
             distanceThreshold: distanceThreshold
         )
+        let detected = Set(assignments).count
+        if detected > maxClusters {
+            logger.warning("Merging \(detected) clusters down to \(maxClusters)")
+            assignments = assignmentsAfterMerging(dendrogram, count: count, clusters: max(1, maxClusters))
+        }
 
         return remapClusterIds(assignments)
     }
@@ -191,6 +201,21 @@ struct AHCClustering {
         }
 
         return assignments
+    }
+
+    /// Applies the closest merges until only `clusters` groups remain.
+    private func assignmentsAfterMerging(_ dendrogram: [Double], count: Int, clusters: Int) -> [Int] {
+        let mergeCount = count - clusters
+        var parent = Array(0..<(count + mergeCount))
+        for mergeIndex in 0..<mergeCount {
+            parent[Int(dendrogram[mergeIndex * 4])] = count + mergeIndex
+            parent[Int(dendrogram[mergeIndex * 4 + 1])] = count + mergeIndex
+        }
+        // Parents always have a higher index, so one downward pass resolves every root.
+        for node in parent.indices.reversed() {
+            parent[node] = parent[parent[node]]
+        }
+        return Array(parent.prefix(count))
     }
 
     // MARK: - Cluster ID Remapping
