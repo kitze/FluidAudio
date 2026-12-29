@@ -235,6 +235,7 @@ public final class OfflineDiarizerManager {
         let embeddingFeatures = timedEmbeddings.map { $0.embedding256.map { Double($0) } }
         let rhoFeatures = timedEmbeddings.map { $0.rho128 }
 
+        try Task.checkCancellation()
         let clusteringStart = Date()
         let trainingIndices = selectTrainingEmbeddings(
             timedEmbeddings: timedEmbeddings
@@ -249,7 +250,7 @@ public final class OfflineDiarizerManager {
 
         let initialClusters: [Int]
         if trainingEmbeddings.count >= 2 {
-            initialClusters = AHCClustering().cluster(
+            initialClusters = try AHCClustering().cluster(
                 embeddingFeatures: trainingEmbeddings,
                 threshold: config.clusteringThreshold
             )
@@ -257,6 +258,7 @@ public final class OfflineDiarizerManager {
             initialClusters = Array(repeating: 0, count: trainingEmbeddings.count)
         }
 
+        try Task.checkCancellation()
         let vbxOutput: VBxOutput
         if !trainingRho.isEmpty, !initialClusters.isEmpty {
             let hasConstraints =
@@ -274,7 +276,7 @@ public final class OfflineDiarizerManager {
                 )
                 : nil
 
-            vbxOutput = VBxClustering(config: config, pldaTransform: pldaTransform).refineWithConstraints(
+            vbxOutput = try VBxClustering(config: config, pldaTransform: pldaTransform).refineWithConstraints(
                 rhoFeatures: trainingRho,
                 trainingEmbeddings: trainingEmbeddings,
                 initialClusters: initialClusters,
@@ -291,6 +293,7 @@ public final class OfflineDiarizerManager {
             )
         }
 
+        try Task.checkCancellation()
         let centroidComputation = computeCentroids(
             trainingEmbeddings: trainingEmbeddings,
             vbxOutput: vbxOutput,
@@ -300,6 +303,7 @@ public final class OfflineDiarizerManager {
         if centroids.isEmpty {
             centroids = computeFallbackCentroids(from: embeddingFeatures)
         }
+        try Task.checkCancellation()
         let assignments = assignEmbeddings(
             embeddingFeatures: embeddingFeatures,
             centroids: centroids
@@ -325,12 +329,13 @@ public final class OfflineDiarizerManager {
         }
 
         let reconstruction = OfflineReconstruction(config: config)
-        let segments = reconstruction.buildSegments(
+        let segments = try reconstruction.buildSegments(
             segmentation: segmentation,
             hardClusters: chunkAssignments,
             centroids: centroids
         )
 
+        try Task.checkCancellation()
         let speakerDatabase = reconstruction.buildSpeakerDatabase(segments: segments)
 
         if let exportPath = config.embeddingExportPath {

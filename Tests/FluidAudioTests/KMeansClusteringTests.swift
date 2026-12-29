@@ -7,7 +7,7 @@ final class KMeansClusteringTests: XCTestCase {
 
     // MARK: - Basic Clustering Tests
 
-    func testKMeansProducesRequestedClusterCount() {
+    func testKMeansProducesRequestedClusterCount() throws {
         let embeddings: [[Double]] = [
             [1.0, 0.0],
             [1.1, 0.1],
@@ -18,7 +18,7 @@ final class KMeansClusteringTests: XCTestCase {
         ]
 
         // Use seed for reproducibility (Expert Panel: Crispin)
-        let clusters = KMeansClustering.cluster(
+        let clusters = try KMeansClustering.cluster(
             embeddings: embeddings,
             numClusters: 3,
             maxIterations: 100,
@@ -30,14 +30,14 @@ final class KMeansClusteringTests: XCTestCase {
         XCTAssertEqual(uniqueClusters.count, 3)
     }
 
-    func testKMeansHandlesSingleCluster() {
+    func testKMeansHandlesSingleCluster() throws {
         let embeddings: [[Double]] = [
             [1.0, 0.0],
             [1.1, 0.1],
             [0.9, 0.2],
         ]
 
-        let clusters = KMeansClustering.cluster(
+        let clusters = try KMeansClustering.cluster(
             embeddings: embeddings,
             numClusters: 1,
             maxIterations: 100,
@@ -48,13 +48,13 @@ final class KMeansClusteringTests: XCTestCase {
         XCTAssertTrue(clusters.allSatisfy { $0 == 0 })
     }
 
-    func testKMeansReturnsSequentialAssignmentsForMoreClustersThanEmbeddings() {
+    func testKMeansReturnsSequentialAssignmentsForMoreClustersThanEmbeddings() throws {
         let embeddings: [[Double]] = [
             [1.0, 0.0],
             [0.0, 1.0],
         ]
 
-        let clusters = KMeansClustering.cluster(
+        let clusters = try KMeansClustering.cluster(
             embeddings: embeddings,
             numClusters: 5,
             maxIterations: 100,
@@ -66,7 +66,7 @@ final class KMeansClusteringTests: XCTestCase {
         XCTAssertEqual(clusters[1], 1)
     }
 
-    func testKMeansComputesCentroids() {
+    func testKMeansComputesCentroids() throws {
         let embeddings: [[Double]] = [
             [1.0, 0.0],
             [1.0, 0.0],
@@ -74,7 +74,7 @@ final class KMeansClusteringTests: XCTestCase {
             [0.0, 1.0],
         ]
 
-        let (clusters, centroids) = KMeansClustering.clusterWithCentroids(
+        let (clusters, centroids) = try KMeansClustering.clusterWithCentroids(
             embeddings: embeddings,
             numClusters: 2,
             maxIterations: 100,
@@ -87,19 +87,19 @@ final class KMeansClusteringTests: XCTestCase {
 
     // MARK: - Reproducibility Tests (Expert Panel: Crispin)
 
-    func testKMeansIsDeterministicWithSameSeed() {
+    func testKMeansIsDeterministicWithSameSeed() throws {
         let embeddings: [[Double]] = [
             [1.0, 0.0], [1.1, 0.1], [0.0, 1.0],
             [0.1, 1.1], [-1.0, 0.0], [-0.9, 0.1],
         ]
 
-        let clusters1 = KMeansClustering.cluster(
+        let clusters1 = try KMeansClustering.cluster(
             embeddings: embeddings,
             numClusters: 3,
             seed: 12345
         )
 
-        let clusters2 = KMeansClustering.cluster(
+        let clusters2 = try KMeansClustering.cluster(
             embeddings: embeddings,
             numClusters: 3,
             seed: 12345
@@ -110,7 +110,7 @@ final class KMeansClusteringTests: XCTestCase {
 
     // MARK: - Realistic Dimension Tests (Expert Panel: Adzic)
 
-    func testKMeansWithRealisticEmbeddingDimension() {
+    func testKMeansWithRealisticEmbeddingDimension() throws {
         let dimension = 192  // Real speaker embedding dimension
         var rng = KMeansClustering.SeededRNG(seed: 42)
 
@@ -118,7 +118,7 @@ final class KMeansClusteringTests: XCTestCase {
             (0..<dimension).map { _ in Double.random(in: -1...1, using: &rng) }
         }
 
-        let clusters = KMeansClustering.cluster(
+        let clusters = try KMeansClustering.cluster(
             embeddings: embeddings,
             numClusters: 3,
             maxIterations: 100,

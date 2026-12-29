@@ -20,7 +20,7 @@ struct OfflineReconstruction {
         segmentation: SegmentationOutput,
         hardClusters: [[Int]],
         centroids: [[Double]]
-    ) -> [TimedSpeakerSegment] {
+    ) throws -> [TimedSpeakerSegment] {
         guard segmentation.numChunks > 0, segmentation.numFrames > 0 else { return [] }
 
         let frameDuration = segmentation.frameDuration
@@ -51,6 +51,7 @@ struct OfflineReconstruction {
         var expectedCountWeights = [Double](repeating: 0, count: totalFrames)
 
         for chunkIndex in 0..<segmentation.numChunks {
+            try Task.checkCancellation()
             guard chunkIndex < segmentation.speakerWeights.count else { continue }
             let chunkWeights = segmentation.speakerWeights[chunkIndex]
             guard !chunkWeights.isEmpty else { continue }
@@ -102,6 +103,7 @@ struct OfflineReconstruction {
             count: totalFrames
         )
         for frame in 0..<totalFrames {
+            try checkCancellation(atFrame: frame)
             let sums = activationSums[frame]
             let counts = activationCounts[frame]
             var averages = [Double](repeating: 0, count: clusterCount)
@@ -140,6 +142,7 @@ struct OfflineReconstruction {
         var speakerCountHistogram: [Int: Int] = [:]
         let maxAllowedSpeakers = min(clusterCount, segmentation.numSpeakers)
         for frame in 0..<totalFrames {
+            try checkCancellation(atFrame: frame)
             let weight = expectedCountWeights[frame]
             guard weight > 0 else { continue }
             var rounded = Int((expectedCountSums[frame] / weight).rounded(.toNearestOrEven))
@@ -160,6 +163,7 @@ struct OfflineReconstruction {
 
         var perFrameClusters = [[Int]](repeating: [], count: totalFrames)
         for frame in 0..<totalFrames {
+            try checkCancellation(atFrame: frame)
             let required = speakerCountPerFrame[frame]
             guard required > 0 else { continue }
             let ranked = activationSums[frame].enumerated().sorted { $0.element > $1.element }
@@ -171,6 +175,7 @@ struct OfflineReconstruction {
         var rawSegments: [TimedSpeakerSegment] = []
 
         for frameIndex in 0..<totalFrames {
+            try checkCancellation(atFrame: frameIndex)
             let frameStart = Double(frameIndex) * frameDuration
             let frameEnd = frameStart + frameDuration
             let activeClusters = Set(perFrameClusters[frameIndex])
@@ -217,6 +222,13 @@ struct OfflineReconstruction {
 
         let merged = mergeSegments(rawSegments, gapThreshold: gapThreshold)
         return sanitize(segments: merged)
+    }
+
+    /// Checked every few thousand frames so the per-frame loops stay cheap.
+    private func checkCancellation(atFrame frame: Int) throws {
+        if frame.isMultiple(of: 4096) {
+            try Task.checkCancellation()
+        }
     }
 
     func buildSpeakerDatabase(

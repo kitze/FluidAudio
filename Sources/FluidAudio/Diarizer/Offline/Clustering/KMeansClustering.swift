@@ -26,8 +26,8 @@ struct KMeansClustering {
         numClusters: Int,
         maxIterations: Int = 300,
         seed: UInt64? = nil
-    ) -> [Int] {
-        clusterWithCentroids(
+    ) throws -> [Int] {
+        try clusterWithCentroids(
             embeddings: embeddings,
             numClusters: numClusters,
             maxIterations: maxIterations,
@@ -41,7 +41,7 @@ struct KMeansClustering {
         numClusters: Int,
         maxIterations: Int = 300,
         seed: UInt64? = nil
-    ) -> (clusters: [Int], centroids: [[Double]]) {
+    ) throws -> (clusters: [Int], centroids: [[Double]]) {
         let kmeansState = signposter.beginInterval("KMeans Clustering")
         defer { signposter.endInterval("KMeans Clustering", kmeansState) }
 
@@ -67,6 +67,7 @@ struct KMeansClustering {
         var assignments = [Int](repeating: 0, count: count)
 
         for iteration in 0..<maxIterations {
+            try Task.checkCancellation()
             let newAssignments = assignToCentroids(normalized, centroids: centroids)
             if newAssignments == assignments {
                 assignments = newAssignments
@@ -100,9 +101,9 @@ struct KMeansClustering {
         maxIterations: Int = 300,
         nInit: Int = 10,
         baseSeed: UInt64 = 0
-    ) -> (clusters: [Int], centroids: [[Double]]) {
+    ) throws -> (clusters: [Int], centroids: [[Double]]) {
         guard embeddings.count > numClusters, nInit > 1 else {
-            return clusterWithCentroids(
+            return try clusterWithCentroids(
                 embeddings: embeddings, numClusters: numClusters,
                 maxIterations: maxIterations, seed: baseSeed)
         }
@@ -110,7 +111,7 @@ struct KMeansClustering {
         var best: (clusters: [Int], centroids: [[Double]])?
         var bestInertia = Double.greatestFiniteMagnitude
         for i in 0..<nInit {
-            let result = clusterWithCentroids(
+            let result = try clusterWithCentroids(
                 embeddings: embeddings, numClusters: numClusters,
                 maxIterations: maxIterations, seed: baseSeed &+ UInt64(i))
             // inertia = Σ ‖normalized(emb) − assignedCentroid‖²(centroids も normalized 空間)
@@ -123,9 +124,10 @@ struct KMeansClustering {
                 best = result
             }
         }
-        return best ?? clusterWithCentroids(
-            embeddings: embeddings, numClusters: numClusters,
-            maxIterations: maxIterations, seed: baseSeed)
+        return try best
+            ?? clusterWithCentroids(
+                embeddings: embeddings, numClusters: numClusters,
+                maxIterations: maxIterations, seed: baseSeed)
     }
 
     private static func normalizeEmbeddings(_ embeddings: [[Double]]) -> [[Double]] {

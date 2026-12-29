@@ -23,26 +23,43 @@
 
 namespace {
 
+struct cancelled_error {};
+
 struct CentroidDissimilarity {
     const t_float *data;
     const t_index dimension;
     const t_index count;
     std::vector<t_float> centroidStorage;
     std::vector<t_index> members;
+    bool (*const isCancelled)(void);
+    mutable unsigned distancesSincePoll = 0;
 
-    CentroidDissimilarity(const t_float *input, t_index sampleCount, t_index dim)
+    CentroidDissimilarity(const t_float *input, t_index sampleCount, t_index dim, bool (*cancelled)(void))
         : data(input),
           dimension(dim),
           count(sampleCount),
           centroidStorage(sampleCount > 1 ? static_cast<size_t>((sampleCount - 1) * dim) : 0u),
-          members(sampleCount > 0 ? static_cast<size_t>(2 * sampleCount - 1) : 0u, 0) {
+          members(sampleCount > 0 ? static_cast<size_t>(2 * sampleCount - 1) : 0u, 0),
+          isCancelled(cancelled) {
         for (t_index i = 0; i < count; ++i) {
             members[static_cast<size_t>(i)] = 1;
         }
     }
 
+    // Distances are the bulk of the work, so polling here covers every phase of the linkage.
+    void pollCancellation() const {
+        if (++distancesSincePoll < 16384) {
+            return;
+        }
+        distancesSincePoll = 0;
+        if (isCancelled != nullptr && isCancelled()) {
+            throw cancelled_error();
+        }
+    }
+
     template <bool checkNaN>
     t_float sqeuclidean(const t_index i, const t_index j) const {
+        pollCancellation();
         const t_float *pi = basePointer(i);
         const t_float *pj = basePointer(j);
         t_float sum = 0;
@@ -66,6 +83,7 @@ struct CentroidDissimilarity {
     }
 
     t_float sqeuclidean_extended(const t_index i, const t_index j) const {
+        pollCancellation();
         const t_float *pi = extendedPointer(i);
         const t_float *pj = extendedPointer(j);
         t_float sum = 0;
@@ -198,7 +216,8 @@ fastcluster_wrapper_status fastcluster_compute_centroid_linkage(
     size_t pointCount,
     size_t dimension,
     double *dendrogramOut,
-    size_t dendrogramLength
+    size_t dendrogramLength,
+    bool (*isCancelled)(void)
 ) {
     if (data == nullptr || dendrogramOut == nullptr) {
         return FASTCLUSTER_WRAPPER_INVALID_ARGUMENT;
@@ -226,12 +245,14 @@ fastcluster_wrapper_status fastcluster_compute_centroid_linkage(
         const t_index N = static_cast<t_index>(pointCount);
         const t_index dim = static_cast<t_index>(dimension);
 
-        CentroidDissimilarity dist(data, N, dim);
+        CentroidDissimilarity dist(data, N, dim, isCancelled);
         cluster_result result(N - 1);
         generic_linkage_vector_alternative<METHOD_VECTOR_CENTROID>(N, dist, result);
         dist.postprocess(result);
         generateSciPyDendrogram<true>(dendrogramOut, result, N);
         return FASTCLUSTER_WRAPPER_SUCCESS;
+    } catch (const cancelled_error &) {
+        return FASTCLUSTER_WRAPPER_CANCELLED;
     } catch (const std::bad_alloc &) {
         return FASTCLUSTER_WRAPPER_ALLOCATION_FAILURE;
     } catch (const nan_error &) {

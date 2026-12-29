@@ -24,6 +24,13 @@ public struct StreamingAudioSourceFactory {
             )!
 
             let tempURL = try makeTemporaryURL()
+            // The returned source owns the file; until then a failure or cancellation must remove it.
+            var handedOff = false
+            defer {
+                if !handedOff {
+                    try? FileManager.default.removeItem(at: tempURL)
+                }
+            }
             guard FileManager.default.createFile(atPath: tempURL.path, contents: nil) else {
                 throw StreamingAudioError.processingFailed("Failed to create temporary audio buffer at \(tempURL.path)")
             }
@@ -49,6 +56,8 @@ public struct StreamingAudioSourceFactory {
                     converter: converter,
                     handle: handle
                 )
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 logger.error("Streaming conversion failed before file mapping: \(error.localizedDescription)")
                 throw error
@@ -73,9 +82,12 @@ public struct StreamingAudioSourceFactory {
             }
 
             let duration = Date().timeIntervalSince(startTime)
+            handedOff = true
             return (source, duration)
         } catch let streamingError as StreamingAudioError {
             throw streamingError
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             logger.error("Streaming audio source creation failed: \(error.localizedDescription)")
             throw StreamingAudioError.processingFailed(
@@ -154,6 +166,7 @@ public struct StreamingAudioSourceFactory {
         }
 
         while true {
+            try Task.checkCancellation()
             outputBuffer.frameLength = 0
             var conversionError: NSError?
             let status = converter.convert(

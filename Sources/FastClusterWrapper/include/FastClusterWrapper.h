@@ -1,6 +1,7 @@
 #ifndef FASTCLUSTER_WRAPPER_H
 #define FASTCLUSTER_WRAPPER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -15,6 +16,7 @@ typedef enum {
     FASTCLUSTER_WRAPPER_OUTPUT_TOO_SMALL = 3,
     FASTCLUSTER_WRAPPER_ALLOCATION_FAILURE = 4,
     FASTCLUSTER_WRAPPER_RUNTIME_ERROR = 5,
+    FASTCLUSTER_WRAPPER_CANCELLED = 6,
     FASTCLUSTER_WRAPPER_UNKNOWN_ERROR = 255
 } fastcluster_wrapper_status;
 
@@ -27,6 +29,8 @@ typedef enum {
 ///   - dendrogramOut: Output buffer receiving `(pointCount - 1) * 4` doubles in SciPy
 ///     linkage format (columns: left, right, distance, sample_count).
 ///   - dendrogramLength: Length of `dendrogramOut` in elements.
+///   - isCancelled: Optional. Polled on the calling thread while clustering; returning true
+///     stops the computation with `FASTCLUSTER_WRAPPER_CANCELLED`.
 ///
 /// - Returns:
 ///   - `FASTCLUSTER_WRAPPER_SUCCESS` on success.
@@ -36,7 +40,8 @@ fastcluster_wrapper_status fastcluster_compute_centroid_linkage(
     size_t pointCount,
     size_t dimension,
     double *dendrogramOut,
-    size_t dendrogramLength
+    size_t dendrogramLength,
+    bool (*isCancelled)(void)
 );
 
 #ifdef __cplusplus

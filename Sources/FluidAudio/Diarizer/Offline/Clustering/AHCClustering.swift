@@ -20,7 +20,7 @@ struct AHCClustering {
     func cluster(
         embeddingFeatures: [[Double]],
         threshold: Double
-    ) -> [Int] {
+    ) throws -> [Int] {
         let count = embeddingFeatures.count
         guard count > 0 else { return [] }
         guard let dimension = embeddingFeatures.first?.count, dimension > 0 else {
@@ -31,6 +31,7 @@ struct AHCClustering {
         }
 
         let ahcState = signposter.beginInterval("Agglomerative Hierarchical Clustering")
+        defer { signposter.endInterval("Agglomerative Hierarchical Clustering", ahcState) }
 
         let normalized = normalizeFeatures(embeddingFeatures, dimension: dimension)
         let dendrogramLength = (count - 1) * 4
@@ -44,11 +45,15 @@ struct AHCClustering {
                     count,
                     dimension,
                     dendrogramPointer.baseAddress,
-                    dendrogramLength
+                    dendrogramLength,
+                    { Task.isCancelled }
                 )
             }
         }
 
+        if status == FASTCLUSTER_WRAPPER_CANCELLED {
+            throw CancellationError()
+        }
         guard status == FASTCLUSTER_WRAPPER_SUCCESS else {
             logger.error("fastcluster failed with status \(status.rawValue)")
             return Array(0..<count)
@@ -61,9 +66,7 @@ struct AHCClustering {
             distanceThreshold: distanceThreshold
         )
 
-        let result = remapClusterIds(assignments)
-        signposter.endInterval("Agglomerative Hierarchical Clustering", ahcState)
-        return result
+        return remapClusterIds(assignments)
     }
 
     // MARK: - L2 Feature Normalization

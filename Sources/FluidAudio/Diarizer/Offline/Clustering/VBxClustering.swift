@@ -41,7 +41,7 @@ struct VBxClustering {
     func refine(
         rhoFeatures: [[Double]],
         initialClusters: [Int]
-    ) -> VBxOutput {
+    ) throws -> VBxOutput {
         guard !rhoFeatures.isEmpty else {
             return VBxOutput(
                 gamma: [],
@@ -67,6 +67,7 @@ struct VBxClustering {
         }
 
         let vbxState = signposter.beginInterval("VBx Clustering Algorithm")
+        defer { signposter.endInterval("VBx Clustering Algorithm", vbxState) }
 
         var phi = pldaTransform.phiParameters
         if phi.count != dimension {
@@ -133,6 +134,8 @@ struct VBxClustering {
             gammaSource = result.gamma
             piSource = result.pi
             elboHistory = result.elbos
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             logger.error("VBx failed to prepare BLAS arguments: \(error.localizedDescription)")
             gammaSource = initialGamma
@@ -160,7 +163,6 @@ struct VBxClustering {
             elbos: elboHistory
         )
 
-        signposter.endInterval("VBx Clustering Algorithm", vbxState)
         return output
     }
 
@@ -299,6 +301,7 @@ struct VBxClustering {
         var iterations = 0
 
         for iteration in 0..<maxIterations {
+            try Task.checkCancellation()
             iterations = iteration + 1
 
             gamma.withUnsafeBufferPointer { gammaPtr in
@@ -687,8 +690,8 @@ struct VBxClustering {
         trainingEmbeddings: [[Double]],
         initialClusters: [Int],
         constraints: SpeakerCountConstraints?
-    ) -> VBxOutput {
-        var output = refine(rhoFeatures: rhoFeatures, initialClusters: initialClusters)
+    ) throws -> VBxOutput {
+        let output = try refine(rhoFeatures: rhoFeatures, initialClusters: initialClusters)
 
         guard let constraints = constraints else {
             return output
@@ -706,7 +709,7 @@ struct VBxClustering {
 
         // n_init=10 の決定的初期化から最小 inertia を採用(sklearn 流)。単一ランダム初期化は
         // 脆い話者を非決定的に collapse させる(ICT 小牧で実証、~10%↔~30% の揺れ)。
-        let (kmeansClusters, centroids) = KMeansClustering.clusterWithCentroidsNInit(
+        let (kmeansClusters, centroids) = try KMeansClustering.clusterWithCentroidsNInit(
             embeddings: trainingEmbeddings,
             numClusters: targetCount,
             maxIterations: 100,
